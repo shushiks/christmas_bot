@@ -10,6 +10,7 @@ python -m bot.main
 ```
 
 
+
 ## Описание
 - Новая таблица `secret_santa_users`
 - /start — регистрация: пол и увлечения

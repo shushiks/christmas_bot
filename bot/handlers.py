@@ -1,13 +1,11 @@
-from aiogram import Router
+from aiogram import Router, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
-from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users
+from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
+    get_santa_user_by_telegram, get_user_by_telegram
 from bot.keyboards import delete_data_kb
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from aiogram import Bot
 
 router = Router()
 
@@ -20,13 +18,23 @@ class Form(StatesGroup):
 async def start_cmd(message: Message, state: FSMContext):
     telegram_id = message.from_user.id
     async with SessionLocal() as session:
-        user = await get_all_santa_users(session)
+        user = await get_santa_user_by_telegram(session, telegram_id)
         exists = any(u.telegram_id == telegram_id for u in user)
         if exists:
             await message.answer("Ты уже зарегистрирован! Если хочешь изменить данные, удали их.", reply_markup=delete_data_kb())
             return
+        pasha_user = await get_user_by_telegram(session, telegram_id)
+        if pasha_user is None or pasha_user.is_accepted=="False":
+            await message.answer("Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь")
+        await state.update_data(
+            fio=pasha_user.fio,
+            role=pasha_user.role,
+            team_id= pasha_user.team_id,
+            telegram_id = telegram_id
+        )
     await state.set_state(Form.gender)
     await message.answer("Укажи свой пол:")
+
 
 @router.message(Form.gender)
 async def get_gender(message: Message, state: FSMContext):
@@ -34,18 +42,16 @@ async def get_gender(message: Message, state: FSMContext):
     await state.set_state(Form.hobby)
     await message.answer("Укажи свои увлечения:")
 
+
 @router.message(Form.hobby)
 async def get_hobby(message: Message, state: FSMContext):
     data = await state.get_data()
     gender = data['gender']
     hobbies = message.text
     telegram_id = message.from_user.id
-
-    # TODO: здесь должен быть SELECT из старой БД для fio, role, team_id, is_accepted
-    # Заглушка:
-    fio = message.from_user.full_name
-    role = 'default'
-    team_id = 1
+    fio = data['fio']
+    role = data['role']
+    team_id = data['team_id']
 
     async with SessionLocal() as session:
         await add_or_update_santa_user(session, telegram_id, fio, role, team_id, gender, hobbies)
@@ -70,15 +76,15 @@ async def help_cmd(message: Message):
 @router.message(Command("distribution"))
 async def distribution_cmd(message: Message, bot: Bot):
     telegram_id = message.from_user.id
-
-    # TODO: проверить роль через старую БД, разрешить только pointer/admin
-
     async with SessionLocal() as session:
+        pasha_user = await get_user_by_telegram(session, telegram_id)
+        if pasha_user.role!="pointer" or pasha_user.role!="admin":
+            return
         users = await get_all_santa_users(session)
         if len(users) < 2:
             await message.answer("Недостаточно участников для распределения")
             return
-
+        # TODO надо написать распред и рассылку, ниже вайб код говно версия
         # Циклическое распределение
         for i, user in enumerate(users):
             target = users[(i+1)%len(users)]
