@@ -1,16 +1,24 @@
 from aiogram import Router, Bot
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
+
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
     get_santa_user_by_telegram, get_user_by_telegram_mock, get_user_by_telegram, Distribution
 from bot.keyboards import delete_data_kb
 router = Router()
 
+
+distributions_flag = True
+MODERATOR_CHAT_ID = -5075155656
+
+
 class Form(StatesGroup):
     gender = State()
     hobby = State()
+
+
 
 # --- /start ---
 @router.message(Command("start"))
@@ -54,19 +62,76 @@ async def get_hobby(message: Message, state: FSMContext):
     role = data['role']
     team_id = data['team_id']
 
-    async with SessionLocal() as session:
+    text = (
+        f"📝 Новый пользователь для добавления:\n\n"
+        f"ФИО: {fio}\n"
+        f"Роль: {role}\n"
+        f"Команда: {team_id}\n"
+        f"Телеграм: @{message.from_user.username}\n"
+        f"Пол: {gender}\n"
+        f"Увлечения: {hobbies}"
+    )
+
+    approve = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Одобрить", callback_data=f"approve_{telegram_id}"),
+                InlineKeyboardButton(text="❌ Не одобрить", callback_data=f"reject_{telegram_id}")
+            ]
+        ]
+    )
+
+    '''async with SessionLocal() as session:
         await add_or_update_santa_user(session, telegram_id, fio, role, team_id, gender, hobbies)
     await state.clear()
-    await message.answer("Данные сохранены!", reply_markup=delete_data_kb())
+    await message.answer("Данные сохранены!", reply_markup=delete_data_kb())'''
+
+    await message.bot.send_message(chat_id=MODERATOR_CHAT_ID, text=text, reply_markup=approve)
+    await state.clear()
+    await message.answer("Ваши данные отправлены на модерацию. Ожидайте подтверждения.")
+
+
+# --- Обработка кнопок модерации ---
+@router.callback_query(lambda c: c.data.startswith(("approve_", "reject_")))
+async def moderate_user(call: CallbackQuery):
+    telegram_id = int(call.data.split("_")[1])
+    action = call.data.split("_")[0]
+
+    async with SessionLocal() as session:
+        if action == "approve":
+            # Берем временные данные из state/мока
+            temp_data = await get_santa_user_by_telegram(session, telegram_id)
+            pasha_user = await get_user_by_telegram_mock(None, telegram_id)
+            if pasha_user:
+                # Добавляем только нужные поля
+                await add_or_update_santa_user(
+                    session,
+                    telegram_id=telegram_id,
+                    fio=pasha_user.fio,
+                    role=pasha_user.role,
+                    team_id=pasha_user.team_id,
+                    gender=getattr(temp_data, "gender", "не указан"),
+                    hobbies=getattr(temp_data, "hobbies", "не указаны")
+                )
+            await call.bot.send_message(telegram_id, "Ваши данные одобрены и сохранены ✅", reply_markup=delete_data_kb())
+        else:
+            await call.bot.send_message(telegram_id, "Ваши данные не прошли проверку ❌")
+            await call.bot.send_message(telegram_id, "Данные не прошли проверку. Введите /start заново.")
+
+    # Удаляем сообщение модерации
+    await call.message.delete()
 
 # --- DELETE ---
 @router.callback_query(lambda c: c.data == "delete_me")
 async def delete_me(call: CallbackQuery):
     telegram_id = call.from_user.id
-    async with SessionLocal() as session:
-        await delete_santa_user(session, telegram_id)
-    await call.answer("Удалено")
-    await call.message.answer("Данные удалены. Введите /start заново.")
+    if distributions_flag:
+        async with SessionLocal() as session:
+            await delete_santa_user(session, telegram_id)
+        await call.answer("Удалено")
+        await call.message.answer("Данные удалены. Введите /start заново.")
+    else:
+        await call.answer("Распределение уже было, нельзя удалять свои данные")
 
 # --- /help ---
 @router.message(Command("help"))
@@ -77,6 +142,8 @@ async def help_cmd(message: Message):
 # --- /distribution ---
 @router.message(Command("distribution"))
 async def distribution_cmd(message: Message, bot: Bot):
+    global distributions_flag
+    distributions_flag = False
     telegram_id = message.from_user.id
 
     async with SessionLocal() as session:
