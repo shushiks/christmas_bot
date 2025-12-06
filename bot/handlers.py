@@ -4,9 +4,8 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
-    get_santa_user_by_telegram, get_user_by_telegram
+    get_santa_user_by_telegram, get_user_by_telegram, Distribution
 from bot.keyboards import delete_data_kb
-
 router = Router()
 
 class Form(StatesGroup):
@@ -72,33 +71,52 @@ async def delete_me(call: CallbackQuery):
 async def help_cmd(message: Message):
     await message.answer("Привет! Если есть вопросы — пиши @shushiks или @Monchik_osn")
 
+
 # --- /distribution ---
 @router.message(Command("distribution"))
 async def distribution_cmd(message: Message, bot: Bot):
     telegram_id = message.from_user.id
+
     async with SessionLocal() as session:
+        # Получаем пользователя, который запускает команду
         pasha_user = await get_user_by_telegram(session, telegram_id)
-        if pasha_user.role!="pointer" or pasha_user.role!="admin":
-            return
+        if not pasha_user or pasha_user.role not in ("pointer", "admin"):
+            return await message.answer("У вас нет прав на распределение.")
+
         users = await get_all_santa_users(session)
         if len(users) < 2:
-            await message.answer("Недостаточно участников для распределения")
-            return
-        # TODO надо написать распред и рассылку, ниже вайб код говно версия
-        # Циклическое распределение
-        for i, user in enumerate(users):
-            target = users[(i+1)%len(users)]
-            # Проверка, что team_id не совпадает (если последний совпадает с первым, TODO)
+            return await message.answer("Недостаточно участников для распределения.")
+
+        # Сортировка по id
+        users.sort(key=lambda u: u.id)
+
+        # Создание нового распределения и сохранение в памяти
+        mapping = {}
+        for i, giver in enumerate(users):
+            receiver = users[(i + 1) % len(users)]
+            session.add(Distribution(from_id=giver.id, to_id=receiver.id))
+            mapping[giver.id] = receiver
+
+        await session.commit()
+
+        # Рассылка
+        success = 0
+        fails = []
+
+        for giver in users:
+            receiver = mapping[giver.id]
             text = (
-                f"🎁 Твой получатель:\n"
-                f"ID: {target.id}\n"
-                f"Роль: {target.role}\n"
-                f"Пол: {target.gender}\n"
-                f"Увлечения: {target.hobbies}"
+                "🎁 *Твой получатель:*\n"
+                f"ID: `{receiver.id}`\n"
+                f"Роль: {receiver.role}\n"
+                f"Пол: {receiver.gender}\n"
+                f"Увлечения: {receiver.hobbies}"
             )
             try:
-                await bot.send_message(user.telegram_id, text)
+                await bot.send_message(chat_id=giver.telegram_id, text=text, parse_mode="Markdown")
+                success += 1
             except Exception as e:
-                print(f"Ошибка отправки {user.telegram_id}: {e}")
+                print(f"Ошибка отправки {giver.telegram_id}: {e}")
+                fails.append((giver.telegram_id, str(e)))
 
-    await message.answer("Распределение завершено, сообщения отправлены.")
+        await message.answer(f"Распределение завершено. Успешно: {success}, ошибок: {len(fails)}")
