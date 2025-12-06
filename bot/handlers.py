@@ -4,7 +4,7 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
-    get_santa_user_by_telegram, get_user_by_telegram, Distribution
+    get_santa_user_by_telegram, get_user_by_telegram_mock, get_user_by_telegram, Distribution
 from bot.keyboards import delete_data_kb
 router = Router()
 
@@ -18,11 +18,13 @@ async def start_cmd(message: Message, state: FSMContext):
     telegram_id = message.from_user.id
     async with SessionLocal() as session:
         user = await get_santa_user_by_telegram(session, telegram_id)
-        exists = any(u.telegram_id == telegram_id for u in user)
-        if exists:
-            await message.answer("Ты уже зарегистрирован! Если хочешь изменить данные, удали их.", reply_markup=delete_data_kb())
+        if user is not None:
+            await message.answer(
+                "Ты уже зарегистрирован! Если хочешь изменить данные, удали их.",
+                reply_markup=delete_data_kb()
+            )
             return
-        pasha_user = await get_user_by_telegram(session, telegram_id)
+        pasha_user = await get_user_by_telegram_mock(None, telegram_id)
         if pasha_user is None or pasha_user.is_accepted=="False":
             await message.answer("Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь")
         await state.update_data(
@@ -79,7 +81,7 @@ async def distribution_cmd(message: Message, bot: Bot):
 
     async with SessionLocal() as session:
         # Получаем пользователя, который запускает команду
-        pasha_user = await get_user_by_telegram(session, telegram_id)
+        pasha_user = await get_user_by_telegram_mock(None, telegram_id)
         if not pasha_user or pasha_user.role not in ("pointer", "admin"):
             return await message.answer("У вас нет прав на распределение.")
 
