@@ -8,6 +8,7 @@ from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, ge
 from bot.keyboards import delete_data_kb
 import asyncio
 from datetime import datetime
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 router = Router()
 
@@ -168,15 +169,25 @@ async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
         distribution_flag = False  # закрываем регистрацию и удаление
         users = await get_all_santa_users(session)
 
+        # Словарь для ошибок
+        send_errors = []
+
+        # Уведомляем всех, что регистрация закрыта
         for u in users:
             try:
                 await bot.send_message(u.telegram_id, "Регистрация закрыта! Начинаем распределение…")
-            except:
-                pass
+            except TelegramForbiddenError:
+                send_errors.append((u.telegram_id, "Пользователь заблокировал бота"))
+            except TelegramBadRequest as e:
+                send_errors.append((u.telegram_id, f"BadRequest: {e}"))
+            except Exception as e:
+                send_errors.append((u.telegram_id, f"Другая ошибка: {e}"))
 
         if len(users) < 2:
+            print("Недостаточно участников для распределения")
             return
 
+        # Распределение
         users.sort(key=lambda u: u.id)
         mapping = {}
         for i, giver in enumerate(users):
@@ -185,6 +196,7 @@ async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
             session.add(Distribution(from_id=giver.id, to_id=receiver.id))
         await session.commit()
 
+        # Рассылка результатов распределения
         for giver in users:
             receiver = mapping[giver.id]
             text = (
@@ -196,7 +208,18 @@ async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
             )
             try:
                 await bot.send_message(giver.telegram_id, text, parse_mode="Markdown")
+            except TelegramForbiddenError:
+                send_errors.append((giver.telegram_id, "Пользователь заблокировал бота"))
+            except TelegramBadRequest as e:
+                send_errors.append((giver.telegram_id, f"BadRequest: {e}"))
             except Exception as e:
-                print(f"Ошибка отправки {giver.telegram_id}: {e}")
+                send_errors.append((giver.telegram_id, f"Другая ошибка: {e}"))
+
+        # Уведомляем администратора о проблемных пользователях
+        if send_errors:
+            error_text = "⚠️ Ошибки при рассылке сообщений:\n\n"
+            for telegram_id, error in send_errors:
+                error_text += f"ID {telegram_id}: {error}\n"
+            await bot.send_message(MODERATOR_CHAT_ID, error_text)
 
     print("🎄 Автоматическое распределение завершено.")
