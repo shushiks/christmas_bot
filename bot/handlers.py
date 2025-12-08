@@ -6,6 +6,8 @@ from aiogram.fsm.state import StatesGroup, State
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
     get_santa_user_by_telegram, get_user_by_telegram, Distribution
 from bot.keyboards import delete_data_kb
+import asyncio
+from datetime import datetime
 
 router = Router()
 
@@ -21,6 +23,12 @@ class Form(StatesGroup):
 # --- /start ---
 @router.message(Command("start"))
 async def start_cmd(message: Message, state: FSMContext):
+    global distribution_flag
+
+    if not distribution_flag:
+        return await message.answer(
+            "Регистрация закрыта, распределение уже проведено 🎄"
+        )
     telegram_id = message.from_user.id
     async with SessionLocal() as session:
         user = await get_santa_user_by_telegram(session, telegram_id)
@@ -29,7 +37,11 @@ async def start_cmd(message: Message, state: FSMContext):
             return
         pasha_user = await get_user_by_telegram(session, telegram_id)
         if pasha_user is None or pasha_user.is_accepted=="False":
-            await message.answer("Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь")
+            await message.answer(
+                "Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь.\n"
+                "После подтверждения — возвращайтесь сюда ❤️"
+            )
+            return
         await state.update_data(
             fio=pasha_user.fio,
             role=pasha_user.role,
@@ -50,12 +62,25 @@ async def get_gender(message: Message, state: FSMContext):
 @router.message(Form.hobby)
 async def get_hobby(message: Message, state: FSMContext):
     data = await state.get_data()
-    gender = data['gender']
+    gender =  data['gender']
     hobbies = message.text
     telegram_id = message.from_user.id
     fio = data['fio']
     role = data['role']
     team_id = data['team_id']
+
+    async with SessionLocal() as session:
+        # Сохраняем временные данные ДО модерации
+        await add_or_update_santa_user(
+            session,
+            telegram_id=telegram_id,
+            fio=fio,
+            role=role,
+            team_id=team_id,
+            gender=gender,
+            hobbies=hobbies
+        )
+        await session.commit()
 
     text = (
         f"📝 Новый пользователь для добавления:\n\n"
@@ -88,8 +113,9 @@ async def moderate_user(call: CallbackQuery):
     action = call.data.split("_")[0]
 
     async with SessionLocal() as session:
+        temp_data = await get_santa_user_by_telegram(session, telegram_id)
+
         if action == "approve":
-            temp_data = await get_santa_user_by_telegram(session, telegram_id)
             pasha_user = await get_user_by_telegram(session, telegram_id)
             if pasha_user:
                 await add_or_update_santa_user(
@@ -103,6 +129,7 @@ async def moderate_user(call: CallbackQuery):
                 )
             await call.bot.send_message(telegram_id, "Ваши данные одобрены и сохранены ✅", reply_markup=delete_data_kb())
         else:
+            await delete_santa_user(session, telegram_id)
             await call.bot.send_message(telegram_id, "Ваши данные не прошли проверку ❌")
             await call.bot.send_message(telegram_id, "Данные не прошли проверку. Введите /start заново.")
 
@@ -129,34 +156,34 @@ async def help_cmd(message: Message):
     await message.answer("Привет! Если есть вопросы — пиши @shushiks или @OlegHolms")
 
 
-# --- /distribution ---
-@router.message(Command("distribution"))
-async def distribution_cmd(message: Message, bot: Bot):
+# --- Автоматическое распределение ---
+async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
     global distribution_flag
-    distribution_flag = False
-    telegram_id = message.from_user.id
+
+    now = datetime.now()
+    if now < distribution_datetime:
+        await asyncio.sleep((distribution_datetime - now).total_seconds())
 
     async with SessionLocal() as session:
-        pasha_user = await get_user_by_telegram(session, telegram_id)
-        if not pasha_user or pasha_user.role not in ("pointer", "admin"):
-            return await message.answer("У вас нет прав на распределение.")
-
+        distribution_flag = False  # закрываем регистрацию и удаление
         users = await get_all_santa_users(session)
+
+        for u in users:
+            try:
+                await bot.send_message(u.telegram_id, "Регистрация закрыта! Начинаем распределение…")
+            except:
+                pass
+
         if len(users) < 2:
-            return await message.answer("Недостаточно участников для распределения.")
+            return
 
         users.sort(key=lambda u: u.id)
-
         mapping = {}
         for i, giver in enumerate(users):
             receiver = users[(i + 1) % len(users)]
-            session.add(Distribution(from_id=giver.id, to_id=receiver.id))
             mapping[giver.id] = receiver
-
+            session.add(Distribution(from_id=giver.id, to_id=receiver.id))
         await session.commit()
-
-        success = 0
-        fails = []
 
         for giver in users:
             receiver = mapping[giver.id]
@@ -168,10 +195,8 @@ async def distribution_cmd(message: Message, bot: Bot):
                 f"Увлечения: {receiver.hobbies}"
             )
             try:
-                await bot.send_message(chat_id=giver.telegram_id, text=text, parse_mode="Markdown")
-                success += 1
+                await bot.send_message(giver.telegram_id, text, parse_mode="Markdown")
             except Exception as e:
                 print(f"Ошибка отправки {giver.telegram_id}: {e}")
-                fails.append((giver.telegram_id, str(e)))
 
-        await message.answer(f"Распределение завершено. Успешно: {success}, ошибок: {len(fails)}")
+    print("🎄 Автоматическое распределение завершено.")
