@@ -26,26 +26,28 @@ class Form(StatesGroup):
 @router.message(Command("start"))
 async def start_cmd(message: Message, state: FSMContext):
     telegram_id = message.from_user.id
-    async with SessionLocal() as session:
-        user = await get_santa_user_by_telegram(session, telegram_id)
-        if user is not None:
-            await message.answer(
-                "Ты уже зарегистрирован! Если хочешь изменить данные, удали их.",
-                reply_markup=delete_data_kb()
+    if distributions_flag:
+        async with SessionLocal() as session:
+            user = await get_santa_user_by_telegram(session, telegram_id)
+            if user is not None:
+                await message.answer(
+                    "Ты уже зарегистрирован! Если хочешь изменить данные, удали их.",
+                    reply_markup=delete_data_kb()
+                )
+                return
+            pasha_user = await get_user_by_telegram_mock(None, telegram_id)
+            if pasha_user is None or pasha_user.is_accepted=="False":
+                await message.answer("Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь")
+            await state.update_data(
+                fio=pasha_user.fio,
+                role=pasha_user.role,
+                team_id= pasha_user.team_id,
+                telegram_id = telegram_id
             )
-            return
-        pasha_user = await get_user_by_telegram_mock(None, telegram_id)
-        if pasha_user is None or pasha_user.is_accepted=="False":
-            await message.answer("Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь")
-        await state.update_data(
-            fio=pasha_user.fio,
-            role=pasha_user.role,
-            team_id= pasha_user.team_id,
-            telegram_id = telegram_id
-        )
-    await state.set_state(Form.gender)
-    await message.answer("Укажи свой пол:")
-
+        await state.set_state(Form.gender)
+        await message.answer("Укажи свой пол:")
+    else:
+        await message.answer("Регистрация закрыта")
 
 @router.message(Form.gender)
 async def get_gender(message: Message, state: FSMContext):
