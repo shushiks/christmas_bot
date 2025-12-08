@@ -3,6 +3,7 @@ from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
+from sqlalchemy import delete
 
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
     get_santa_user_by_telegram, get_user_by_telegram_mock, get_user_by_telegram, Distribution
@@ -17,6 +18,7 @@ MODERATOR_CHAT_ID = -5075155656
 class Form(StatesGroup):
     gender = State()
     hobby = State()
+
 
 
 
@@ -61,6 +63,19 @@ async def get_hobby(message: Message, state: FSMContext):
     fio = data['fio']
     role = data['role']
     team_id = data['team_id']
+    async with SessionLocal() as session:
+        # Сохраняем временные данные ДО модерации
+        await add_or_update_santa_user(
+            session,
+            telegram_id=telegram_id,
+            fio=fio,
+            role=role,
+            team_id=team_id,
+            gender=gender,
+            hobbies=hobbies
+        )
+        await session.commit()
+
 
     text = (
         f"📝 Новый пользователь для добавления:\n\n"
@@ -98,10 +113,11 @@ async def moderate_user(call: CallbackQuery):
     action = call.data.split("_")[0]
 
     async with SessionLocal() as session:
+        temp_data = await get_santa_user_by_telegram(session, telegram_id)
+
         if action == "approve":
-            # Берем временные данные из state/мока
-            temp_data = await get_santa_user_by_telegram(session, telegram_id)
-            pasha_user = await get_user_by_telegram_mock(None, telegram_id)
+            pasha_user = await get_user_by_telegram(session, telegram_id)
+
             if pasha_user:
                 # Добавляем только нужные поля
                 await add_or_update_santa_user(
@@ -115,6 +131,7 @@ async def moderate_user(call: CallbackQuery):
                 )
             await call.bot.send_message(telegram_id, "Ваши данные одобрены и сохранены ✅", reply_markup=delete_data_kb())
         else:
+            await delete_santa_user(session, telegram_id)
             await call.bot.send_message(telegram_id, "Ваши данные не прошли проверку ❌")
             await call.bot.send_message(telegram_id, "Данные не прошли проверку. Введите /start заново.")
 
@@ -158,6 +175,8 @@ async def distribution_cmd(message: Message, bot: Bot):
 
         # Сортировка по id
         users.sort(key=lambda u: u.id)
+
+        await session.execute(delete(Distribution))
 
         # Создание нового распределения и сохранение в памяти
         mapping = {}
