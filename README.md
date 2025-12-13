@@ -15,4 +15,3 @@ python -m bot.main
 - Новая таблица `secret_santa_users`
 - /start — регистрация: пол и увлечения
 - /help — помощь
-- /distribution — рассылка Secret Santa (ID, role, gender, hobbies)

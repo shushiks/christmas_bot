@@ -17,17 +17,18 @@ async def main():
     dp = Dispatcher()
     dp.include_router(router)
 
-    # Загружаем даты
-    dist_str = os.getenv("DISTRIBUTION_DATETIME", "2025-12-18 18:00:00")
-    distribution_datetime = datetime.strptime(dist_str, "%Y-%m-%d %H:%M:%S")
+    # Таймеры
+    dist_str = os.getenv("DISTRIBUTION_DATETIME")
+    DISTRIBUTION_DATETIME = datetime.strptime(dist_str, "%Y-%m-%d %H:%M:%S")
+    close_str = os.getenv("CLOSE_REGISTRATION")
+    CLOSE_REGISTRATION = datetime.strptime(close_str, "%Y-%m-%d %H:%M:%S")
 
-    close_str = os.getenv("CLOSE_REGISTRATION", "2025-12-18 14:00:00")
-    close_registration_datetime = datetime.strptime(close_str, "%Y-%m-%d %H:%M:%S")
-
-    # Запускаем задачи
-    asyncio.create_task(close_registration(bot, close_registration_datetime))
-    asyncio.create_task(schedule_distribution(bot, distribution_datetime))
+    # Запуск задач в уже работающем event loop
+    asyncio.create_task(close_registration(bot, CLOSE_REGISTRATION))
+    asyncio.create_task(schedule_distribution(bot, DISTRIBUTION_DATETIME))
 
     await dp.start_polling(bot)
 
 
+if __name__ == "__main__":
+    asyncio.run(main())
