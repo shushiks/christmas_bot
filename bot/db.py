@@ -63,7 +63,7 @@ async def get_user_by_telegram(session: AsyncSession, telegram_id: int):
 
 async def add_or_update_santa_user(session: AsyncSession, telegram_id: int, fio: str, role: str, team_id: int, gender: str, hobbies: str):
     user = await get_santa_user_by_telegram(session, telegram_id)
-    if user:
+    if user is not None:
         user.gender = gender
         user.hobbies = hobbies
         user.fio = fio

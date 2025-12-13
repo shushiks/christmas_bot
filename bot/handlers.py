@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
     get_santa_user_by_telegram, get_user_by_telegram, Distribution
-from bot.keyboards import delete_data_kb
+from bot.keyboards import delete_data_kb, gender_kb, moderation_kb
 import asyncio
 from datetime import datetime
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
@@ -49,23 +49,22 @@ async def start_cmd(message: Message, state: FSMContext):
             team_id= pasha_user.team_id,
             telegram_id = telegram_id
         )
-    await state.set_state(Form.gender)
-    await message.answer("Укажи свой пол:")
-
-
-@router.message(Form.gender)
-async def get_gender(message: Message, state: FSMContext):
-    await state.update_data(gender=message.text)
     await state.set_state(Form.hobby)
     await message.answer("Укажи свои увлечения:")
 
 
 @router.message(Form.hobby)
-async def get_hobby(message: Message, state: FSMContext):
+async def get_gender(message: Message, state: FSMContext):
+    await state.update_data(hobby=message.text)
+    await message.answer("Укажи свой пол:", reply_markup=gender_kb())
+
+
+@router.callback_query(lambda c: c.data.startswith("gender_"))
+async def gender_db(call: CallbackQuery, state: FSMContext):
+    gender = call.data.split("_")[1]
     data = await state.get_data()
-    gender =  data['gender']
-    hobbies = message.text
-    telegram_id = message.from_user.id
+    hobbies = data['hobby']
+    telegram_id = call.from_user.id
     fio = data['fio']
     role = data['role']
     team_id = data['team_id']
@@ -88,23 +87,13 @@ async def get_hobby(message: Message, state: FSMContext):
         f"ФИО: {fio}\n"
         f"Роль: {role}\n"
         f"Команда: {team_id}\n"
-        f"Телеграм: @{message.from_user.username}\n"
+        f"Телеграм: @{call.from_user.username}\n"
         f"Пол: {gender}\n"
         f"Увлечения: {hobbies}"
     )
-
-    approve = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Одобрить", callback_data=f"approve_{telegram_id}"),
-                InlineKeyboardButton(text="❌ Не одобрить", callback_data=f"reject_{telegram_id}")
-            ]
-        ]
-    )
-
-    await message.bot.send_message(chat_id=MODERATOR_CHAT_ID, text=text, reply_markup=approve)
+    await call.bot.send_message(chat_id=MODERATOR_CHAT_ID, text=text, reply_markup=moderation_kb(telegram_id))
     await state.clear()
-    await message.answer("Ваши данные отправлены на модерацию. Ожидайте подтверждения.")
+    await call.message.answer( "Ваши данные отправлены на модерацию. Ожидайте подтверждения.")
 
 
 # --- Обработка кнопок модерации ---
@@ -128,13 +117,25 @@ async def moderate_user(call: CallbackQuery):
                     gender=getattr(temp_data, "gender", "не указан"),
                     hobbies=getattr(temp_data, "hobbies", "не указаны")
                 )
-            await call.bot.send_message(telegram_id, "Ваши данные одобрены и сохранены ✅", reply_markup=delete_data_kb())
+
+            status_text = "\n\n✅ *Одобрено*"
+
+            await call.bot.send_message(
+                telegram_id,
+                "Ваши данные одобрены и сохранены ✅",
+                reply_markup=delete_data_kb()
+            )
+
         else:
             await delete_santa_user(session, telegram_id)
-            await call.bot.send_message(telegram_id, "Ваши данные не прошли проверку ❌")
-            await call.bot.send_message(telegram_id, "Данные не прошли проверку. Введите /start заново.")
+            status_text = "\n\n❌ *Отклонено*"
 
-    await call.message.delete()
+            await call.bot.send_message(telegram_id,"Ваши данные не прошли проверку ❌")
+            await call.bot.send_message(telegram_id,"Данные не прошли проверку. Введите /start заново.")
+
+    # 👉 Обновляем сообщение модератора:
+    await call.message.edit_text(call.message.text + status_text, reply_markup=None, parse_mode="Markdown")
+    await call.answer()
 
 
 # --- DELETE ---
@@ -164,6 +165,7 @@ async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
     now = datetime.now()
     if now < distribution_datetime:
         await asyncio.sleep((distribution_datetime - now).total_seconds())
+        #TODO время две штуки
 
     async with SessionLocal() as session:
         distribution_flag = False  # закрываем регистрацию и удаление
