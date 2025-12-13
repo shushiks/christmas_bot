@@ -3,7 +3,7 @@ import asyncio
 
 from dotenv import load_dotenv
 
-from bot.handlers import router, schedule_distribution
+from bot.handlers import router, schedule_distribution, close_registration
 from bot.db import init_db
 import os
 from datetime import datetime
@@ -16,15 +16,18 @@ async def main():
     bot = Bot(token=bot_token)
     dp = Dispatcher()
     dp.include_router(router)
-    dist_str = os.getenv("DISTRIBUTION_DATETIME", "2025-12-19 18:00:00")
-    DISTRIBUTION_DATETIME = datetime.strptime(dist_str, "%Y-%m-%d %H:%M:%S")
 
-    # запускаем автоматическое распределение
-    asyncio.create_task(schedule_distribution(bot, DISTRIBUTION_DATETIME))
+    # Загружаем даты
+    dist_str = os.getenv("DISTRIBUTION_DATETIME", "2025-12-18 18:00:00")
+    distribution_datetime = datetime.strptime(dist_str, "%Y-%m-%d %H:%M:%S")
+
+    close_str = os.getenv("CLOSE_REGISTRATION", "2025-12-18 14:00:00")
+    close_registration_datetime = datetime.strptime(close_str, "%Y-%m-%d %H:%M:%S")
+
+    # Запускаем задачи
+    asyncio.create_task(close_registration(bot, close_registration_datetime))
+    asyncio.create_task(schedule_distribution(bot, distribution_datetime))
 
     await dp.start_polling(bot)
 
-
-if __name__ == "__main__":
-    asyncio.run(main())
 

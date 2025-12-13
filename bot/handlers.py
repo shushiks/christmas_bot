@@ -159,39 +159,44 @@ async def help_cmd(message: Message):
 
 
 # --- Автоматическое распределение ---
-async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
-    global distribution_flag
+async def close_registration(bot: Bot, close_datetime: datetime):
+    now = datetime.now()
+    if now < close_datetime:
+        await asyncio.sleep((close_datetime - now).total_seconds())
 
+    async with SessionLocal() as session:
+        users = await get_all_santa_users(session)
+        for u in users:
+            try:
+                await bot.send_message(u.telegram_id, "Регистрация закрыта! "
+                                                      "❌ Теперь новые заявки не будут участвовать в распределении. "
+                                                      "Скоро будет распределение")
+            except Exception:
+                pass  # Игнорируем ошибки
+
+    print("Регистрация закрыта!")
+
+
+async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
     now = datetime.now()
     if now < distribution_datetime:
         await asyncio.sleep((distribution_datetime - now).total_seconds())
-        #TODO время две штуки
 
     async with SessionLocal() as session:
-        distribution_flag = False  # закрываем регистрацию и удаление
-        users = await get_all_santa_users(session)
+        global distribution_flag
+        distribution_flag = False
 
-        # Словарь для ошибок
-        send_errors = []
-
-        # Уведомляем всех, что регистрация закрыта
-        for u in users:
-            try:
-                await bot.send_message(u.telegram_id, "Регистрация закрыта! Начинаем распределение…")
-            except TelegramForbiddenError:
-                send_errors.append((u.telegram_id, "Пользователь заблокировал бота"))
-            except TelegramBadRequest as e:
-                send_errors.append((u.telegram_id, f"BadRequest: {e}"))
-            except Exception as e:
-                send_errors.append((u.telegram_id, f"Другая ошибка: {e}"))
+        users = await get_all_santa_users(session)  # только апрувнутые пользователи
 
         if len(users) < 2:
             print("Недостаточно участников для распределения")
             return
 
+        mapping = {}
+        send_errors = []
+
         # Распределение
         users.sort(key=lambda u: u.id)
-        mapping = {}
         for i, giver in enumerate(users):
             receiver = users[(i + 1) % len(users)]
             mapping[giver.id] = receiver
@@ -217,11 +222,14 @@ async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
             except Exception as e:
                 send_errors.append((giver.telegram_id, f"Другая ошибка: {e}"))
 
-        # Уведомляем администратора о проблемных пользователях
+        # Уведомление модератора о проблемных пользователях
         if send_errors:
             error_text = "⚠️ Ошибки при рассылке сообщений:\n\n"
             for telegram_id, error in send_errors:
                 error_text += f"ID {telegram_id}: {error}\n"
-            await bot.send_message(MODERATOR_CHAT_ID, error_text)
+            try:
+                await bot.send_message(MODERATOR_CHAT_ID, error_text)
+            except Exception:
+                pass  # игнорируем ошибки уведомления модератора
 
-    print("🎄 Автоматическое распределение завершено.")
+    print("Распределение завершено!")
