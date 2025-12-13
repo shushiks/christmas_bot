@@ -1,70 +1,77 @@
 from aiogram import Router, Bot
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
-from sqlalchemy import delete
-
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
-    get_santa_user_by_telegram, get_user_by_telegram_mock, get_user_by_telegram, Distribution
-from bot.keyboards import delete_data_kb
+    get_santa_user_by_telegram, Distribution, get_user_by_telegram_mock
+from bot.keyboards import delete_data_kb, gender_kb, moderation_kb
+import asyncio
+from datetime import datetime
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+
 router = Router()
 
-
-distributions_flag = True
+distribution_flag = True
 MODERATOR_CHAT_ID = -5075155656
 
 
 class Form(StatesGroup):
-    gender = State()
     hobby = State()
-
-
 
 
 # --- /start ---
 @router.message(Command("start"))
 async def start_cmd(message: Message, state: FSMContext):
-    telegram_id = message.from_user.id
-    if distributions_flag:
-        async with SessionLocal() as session:
-            user = await get_santa_user_by_telegram(session, telegram_id)
-            if user is not None:
-                await message.answer(
-                    "Ты уже зарегистрирован! Если хочешь изменить данные, удали их.",
-                    reply_markup=delete_data_kb()
-                )
-                return
-            pasha_user = await get_user_by_telegram_mock(None, telegram_id)
-            if pasha_user is None or pasha_user.is_accepted=="False":
-                await message.answer("Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь")
-            await state.update_data(
-                fio=pasha_user.fio,
-                role=pasha_user.role,
-                team_id= pasha_user.team_id,
-                telegram_id = telegram_id
-            )
-        await state.set_state(Form.gender)
-        await message.answer("Укажи свой пол:")
-    else:
-        await message.answer("Регистрация закрыта")
+    global distribution_flag
 
-@router.message(Form.gender)
-async def get_gender(message: Message, state: FSMContext):
-    await state.update_data(gender=message.text)
+    if not distribution_flag:
+        return await message.answer(
+            "Регистрация закрыта, распределение уже проведено 🎄"
+        )
+    telegram_id = message.from_user.id
+    async with SessionLocal() as session:
+        user = await get_santa_user_by_telegram(session, telegram_id)
+        if user is not None:
+            await message.answer("Ты уже зарегистрирован! Если хочешь изменить данные, удали их.", reply_markup=delete_data_kb())
+            return
+        pasha_user = await get_user_by_telegram_mock(None, telegram_id)
+        if pasha_user is None or pasha_user.is_accepted=="False":
+            await message.answer(
+                "Перейдите в бота @NewYearAtCUBot и зарегистрируйтесь.\n"
+                "После подтверждения — возвращайтесь сюда ❤️"
+            )
+            return
+        await state.update_data(
+            fio=pasha_user.fio,
+            role=pasha_user.role,
+            team_id= pasha_user.team_id,
+            telegram_id = telegram_id
+        )
     await state.set_state(Form.hobby)
     await message.answer("Укажи свои увлечения:")
 
 
 @router.message(Form.hobby)
-async def get_hobby(message: Message, state: FSMContext):
+async def get_gender(message: Message, state: FSMContext):
+    await state.update_data(hobby=message.text)
+    await message.answer("Укажи свой пол:", reply_markup=gender_kb())
+
+
+@router.callback_query(lambda c: c.data.startswith("gender_"))
+async def gender_db(call: CallbackQuery, state: FSMContext):
+    status_gender = call.data.split("_")[1]
+    if status_gender == "man":
+        gender = "Мужчина"
+    else:
+        gender = "Женщина"
     data = await state.get_data()
-    gender = data['gender']
-    hobbies = message.text
-    telegram_id = message.from_user.id
+    hobbies = data['hobby']
+    telegram_id = call.from_user.id
     fio = data['fio']
     role = data['role']
     team_id = data['team_id']
+
     async with SessionLocal() as session:
         # Сохраняем временные данные ДО модерации
         await add_or_update_santa_user(
@@ -78,34 +85,18 @@ async def get_hobby(message: Message, state: FSMContext):
         )
         await session.commit()
 
-
     text = (
         f"📝 Новый пользователь для добавления:\n\n"
         f"ФИО: {fio}\n"
         f"Роль: {role}\n"
         f"Команда: {team_id}\n"
-        f"Телеграм: @{message.from_user.username}\n"
+        f"Телеграм: @{call.from_user.username}\n"
         f"Пол: {gender}\n"
         f"Увлечения: {hobbies}"
     )
-
-    approve = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Одобрить", callback_data=f"approve_{telegram_id}"),
-                InlineKeyboardButton(text="❌ Не одобрить", callback_data=f"reject_{telegram_id}")
-            ]
-        ]
-    )
-
-    '''async with SessionLocal() as session:
-        await add_or_update_santa_user(session, telegram_id, fio, role, team_id, gender, hobbies)
+    await call.bot.send_message(chat_id=MODERATOR_CHAT_ID, text=text, reply_markup=moderation_kb(telegram_id))
     await state.clear()
-    await message.answer("Данные сохранены!", reply_markup=delete_data_kb())'''
-
-    await message.bot.send_message(chat_id=MODERATOR_CHAT_ID, text=text, reply_markup=approve)
-    await state.clear()
-    await message.answer("Ваши данные отправлены на модерацию. Ожидайте подтверждения.")
+    await call.message.answer( "Ваши данные отправлены на модерацию. Ожидайте подтверждения.")
 
 
 # --- Обработка кнопок модерации ---
@@ -118,10 +109,8 @@ async def moderate_user(call: CallbackQuery):
         temp_data = await get_santa_user_by_telegram(session, telegram_id)
 
         if action == "approve":
-            pasha_user = await get_user_by_telegram(session, telegram_id)
-
+            pasha_user = await get_user_by_telegram_mock(None, telegram_id)
             if pasha_user:
-                # Добавляем только нужные поля
                 await add_or_update_santa_user(
                     session,
                     telegram_id=telegram_id,
@@ -131,20 +120,33 @@ async def moderate_user(call: CallbackQuery):
                     gender=getattr(temp_data, "gender", "не указан"),
                     hobbies=getattr(temp_data, "hobbies", "не указаны")
                 )
-            await call.bot.send_message(telegram_id, "Ваши данные одобрены и сохранены ✅", reply_markup=delete_data_kb())
+
+            status_text = "\n\n✅ *Одобрено*"
+
+            await call.bot.send_message(
+                telegram_id,
+                "Ваши данные одобрены и сохранены ✅",
+                reply_markup=delete_data_kb()
+            )
+
         else:
             await delete_santa_user(session, telegram_id)
-            await call.bot.send_message(telegram_id, "Ваши данные не прошли проверку ❌")
-            await call.bot.send_message(telegram_id, "Данные не прошли проверку. Введите /start заново.")
+            status_text = "\n\n❌ *Отклонено*"
 
-    # Удаляем сообщение модерации
-    await call.message.delete()
+            await call.bot.send_message(telegram_id,"Ваши данные не прошли проверку ❌")
+            await call.bot.send_message(telegram_id,"Данные не прошли проверку. Введите /start заново.")
+
+    # 👉 Обновляем сообщение модератора:
+    await call.message.edit_text(call.message.text + status_text, reply_markup=None, parse_mode="Markdown")
+    await call.answer()
+
 
 # --- DELETE ---
 @router.callback_query(lambda c: c.data == "delete_me")
 async def delete_me(call: CallbackQuery):
+    global distribution_flag
     telegram_id = call.from_user.id
-    if distributions_flag:
+    if distribution_flag:
         async with SessionLocal() as session:
             await delete_santa_user(session, telegram_id)
         await call.answer("Удалено")
@@ -152,47 +154,47 @@ async def delete_me(call: CallbackQuery):
     else:
         await call.answer("Распределение уже было, нельзя удалять свои данные")
 
+
 # --- /help ---
 @router.message(Command("help"))
 async def help_cmd(message: Message):
-    await message.answer("Привет! Если есть вопросы — пиши @shushiks или @Monchik_osn")
+    await message.answer("Привет! Если есть вопросы — пиши @shushiks или @OlegHolms")
 
 
-# --- /distribution ---
-@router.message(Command("distribution"))
-async def distribution_cmd(message: Message, bot: Bot):
-    global distributions_flag
-    distributions_flag = False
-    telegram_id = message.from_user.id
-
+# --- Автоматическое распределение ---
+async def close_registration(bot: Bot):
+    global distribution_flag
+    distribution_flag = False
     async with SessionLocal() as session:
-        # Получаем пользователя, который запускает команду
-        pasha_user = await get_user_by_telegram_mock(None, telegram_id)
-        if not pasha_user or pasha_user.role not in ("pointer", "admin"):
-            return await message.answer("У вас нет прав на распределение.")
+        users = await get_all_santa_users(session)
+        for u in users:
+            try:
+                await bot.send_message(u.telegram_id, "Регистрация закрыта! Ожидайте распределения 🎄")
+            except Exception as e:
+                print(f"Ошибка при уведомлении пользователя {u.telegram_id}: {e}")
 
+    print("Регистрация закрыта!")
+
+
+async def schedule_distribution(bot: Bot):
+    async with SessionLocal() as session:
         users = await get_all_santa_users(session)
         if len(users) < 2:
-            return await message.answer("Недостаточно участников для распределения.")
+            print("Недостаточно участников для распределения")
+            return
 
-        # Сортировка по id
-        users.sort(key=lambda u: u.id)
-
-        await session.execute(delete(Distribution))
-
-        # Создание нового распределения и сохранение в памяти
         mapping = {}
+        send_errors = []
+
+        # Распределение
+        users.sort(key=lambda u: u.id)
         for i, giver in enumerate(users):
             receiver = users[(i + 1) % len(users)]
-            session.add(Distribution(from_id=giver.id, to_id=receiver.id))
             mapping[giver.id] = receiver
-
+            session.add(Distribution(from_id=giver.id, to_id=receiver.id))
         await session.commit()
 
-        # Рассылка
-        success = 0
-        fails = []
-
+        # Рассылка результатов распределения
         for giver in users:
             receiver = mapping[giver.id]
             text = (
@@ -203,10 +205,22 @@ async def distribution_cmd(message: Message, bot: Bot):
                 f"Увлечения: {receiver.hobbies}"
             )
             try:
-                await bot.send_message(chat_id=giver.telegram_id, text=text, parse_mode="Markdown")
-                success += 1
+                await bot.send_message(giver.telegram_id, text, parse_mode="Markdown")
+            except TelegramForbiddenError:
+                send_errors.append((giver.telegram_id, "Пользователь заблокировал бота"))
+            except TelegramBadRequest as e:
+                send_errors.append((giver.telegram_id, f"BadRequest: {e}"))
             except Exception as e:
-                print(f"Ошибка отправки {giver.telegram_id}: {e}")
-                fails.append((giver.telegram_id, str(e)))
+                send_errors.append((giver.telegram_id, f"Другая ошибка: {e}"))
 
-        await message.answer(f"Распределение завершено. Успешно: {success}, ошибок: {len(fails)}")
+        # Уведомление модератора о проблемных пользователях
+        if send_errors:
+            error_text = "⚠️ Ошибки при рассылке сообщений:\n\n"
+            for telegram_id, error in send_errors:
+                error_text += f"ID {telegram_id}: {error}\n"
+            try:
+                await bot.send_message(MODERATOR_CHAT_ID, error_text)
+            except Exception as e:
+                print(f"Ошибка при уведомлении модератора: {e}")
+
+    print("Распределение завершено!")

@@ -29,11 +29,18 @@ class User(Base):
     is_accepted: Mapped[bool] = mapped_column(Boolean)
     event_id: Mapped[int] = mapped_column(BigInteger)
 
+
+async def get_user_by_telegram_mock(session, telegram_id: int):
+    for user in mock_user_objects:
+        if user.telegram_id == telegram_id:
+            return user
+    return None
+
 mock_user_objects = [
     User(
         telegram_id=1345468186,
-        telegram_username="user_admin",
-        fio="Админов Админ Админович",
+        telegram_username="ns_anut",
+        fio="Настя Анюткина Сергеевна",
         role="admin",
         team_id=0,
         current_question=None,
@@ -47,8 +54,8 @@ mock_user_objects = [
     ),
     User(
         telegram_id=1037494822,
-        telegram_username="user_bac",
-        fio="Бакалавров Бакалавр Бакалаврович",
+        telegram_username="anto_dv",
+        fio="Антон Дев Александрович",
         role="bacalor",
         team_id=1,
         current_question=2,
@@ -62,8 +69,8 @@ mock_user_objects = [
     ),
 User(
         telegram_id=756579469,
-        telegram_username="user_bc",
-        fio="АВРАВ РАВ ваво",
+        telegram_username="ll_gh",
+        fio="Петр Абромович Алексеевич",
         role="bacalor",
         team_id=3,
         current_question=2,
@@ -76,6 +83,7 @@ User(
         event_id=100,
     ),
 ]
+
 
 # Новая таблица Secret Santa
 class SecretSantaUser(Base):
@@ -105,58 +113,13 @@ async def get_santa_user_by_telegram(session: AsyncSession, telegram_id: int):
     result = await session.execute(select(SecretSantaUser).where(SecretSantaUser.telegram_id == telegram_id))
     return result.scalars().first()
 
-async def get_santa_user_by_telegram_mock(session, telegram_id: int):
-    for user in mock_user_objects:
-        if user.telegram_id == telegram_id:
-            return user
-    return None
-
-async def get_user_by_telegram_mock(session, telegram_id: int):
-    for user in mock_user_objects:
-        if user.telegram_id == telegram_id:
-            return user
-    return None
-
-async def get_all_santa_users_mock(session):
-    return mock_user_objects
-
-async def add_or_update_santa_user_mock(session, telegram_id, fio, role, team_id, gender, hobbies):
-    # Можно просто обновить объект в списке, либо добавить нового
-    for user in mock_user_objects:
-        if user.telegram_id == telegram_id:
-            user.gender = gender
-            user.hobbies = hobbies
-            return
-    # Если пользователя нет, создаём нового
-    mock_user_objects.append(User(
-        telegram_id=telegram_id,
-        telegram_username="new_user",
-        fio=fio,
-        role=role,
-        team_id=team_id,
-        current_question=None,
-        quiz_teams_score={},
-        score=0,
-        qr_id=uuid4(),
-        link="",
-        is_block=False,
-        is_accepted=True,
-        event_id=0,
-        gender=gender,
-        hobbies=hobbies
-    ))
-
-async def delete_santa_user_mock(session, telegram_id):
-    global mock_user_objects
-    mock_user_objects = [u for u in mock_user_objects if u.telegram_id != telegram_id]
-
 async def get_user_by_telegram(session: AsyncSession, telegram_id: int):
     result = await session.execute(select(User).where(User.telegram_id == telegram_id))
     return result.scalars().first()
 
 async def add_or_update_santa_user(session: AsyncSession, telegram_id: int, fio: str, role: str, team_id: int, gender: str, hobbies: str):
     user = await get_santa_user_by_telegram(session, telegram_id)
-    if user:
+    if user is not None:
         user.gender = gender
         user.hobbies = hobbies
         user.fio = fio
