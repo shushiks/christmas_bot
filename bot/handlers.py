@@ -1,6 +1,6 @@
 from aiogram import Router, Bot
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
@@ -17,7 +17,6 @@ MODERATOR_CHAT_ID = -5075155656
 
 
 class Form(StatesGroup):
-    gender = State()
     hobby = State()
 
 
@@ -171,8 +170,8 @@ async def close_registration(bot: Bot, close_datetime: datetime):
                 await bot.send_message(u.telegram_id, "Регистрация закрыта! "
                                                       "❌ Теперь новые заявки не будут участвовать в распределении. "
                                                       "Скоро будет распределение")
-            except Exception:
-                pass  # Игнорируем ошибки
+            except Exception as e:
+                print(f"Ошибка при уведомлении пользователя {u.telegram_id}: {e}")
 
     print("Регистрация закрыта!")
 
@@ -229,7 +228,7 @@ async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
                 error_text += f"ID {telegram_id}: {error}\n"
             try:
                 await bot.send_message(MODERATOR_CHAT_ID, error_text)
-            except Exception:
-                pass  # игнорируем ошибки уведомления модератора
+            except Exception as e:
+                print(f"Ошибка при уведомлении модератора: {e}")
 
     print("Распределение завершено!")
