@@ -1,2 +1,17 @@
-# christmas_bot
-Christmas_TG_bot for Central University
+# Secret Santa Bot
+
+
+## Запуск
+```
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+python -m bot.main
+```
+
+
+
+## Описание
+- Новая таблица `secret_santa_users`
+- /start — регистрация: пол и увлечения
+- /help — помощь
