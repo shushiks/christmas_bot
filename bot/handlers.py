@@ -6,8 +6,6 @@ from aiogram.fsm.state import StatesGroup, State
 from bot.db import SessionLocal, add_or_update_santa_user, delete_santa_user, get_all_santa_users, \
     get_santa_user_by_telegram, get_user_by_telegram, Distribution
 from bot.keyboards import delete_data_kb, gender_kb, moderation_kb
-import asyncio
-from datetime import datetime
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 router = Router()
@@ -60,7 +58,12 @@ async def get_gender(message: Message, state: FSMContext):
 
 @router.callback_query(lambda c: c.data.startswith("gender_"))
 async def gender_db(call: CallbackQuery, state: FSMContext):
-    gender = call.data.split("_")[1]
+    status_gender = call.data.split("_")[1]
+    if status_gender=="man":
+        gender = "Мужчина"
+    else:
+        gender = "Женщина"
+
     data = await state.get_data()
     hobbies = data['hobby']
     telegram_id = call.from_user.id
@@ -158,35 +161,23 @@ async def help_cmd(message: Message):
 
 
 # --- Автоматическое распределение ---
-async def close_registration(bot: Bot, close_datetime: datetime):
-    now = datetime.now()
-    if now < close_datetime:
-        await asyncio.sleep((close_datetime - now).total_seconds())
-
+async def close_registration(bot: Bot):
+    global distribution_flag
+    distribution_flag = False
     async with SessionLocal() as session:
         users = await get_all_santa_users(session)
         for u in users:
             try:
-                await bot.send_message(u.telegram_id, "Регистрация закрыта! "
-                                                      "❌ Теперь новые заявки не будут участвовать в распределении. "
-                                                      "Скоро будет распределение")
+                await bot.send_message(u.telegram_id, "Регистрация закрыта! Ожидайте распределения 🎄")
             except Exception as e:
                 print(f"Ошибка при уведомлении пользователя {u.telegram_id}: {e}")
 
     print("Регистрация закрыта!")
 
 
-async def schedule_distribution(bot: Bot, distribution_datetime: datetime):
-    now = datetime.now()
-    if now < distribution_datetime:
-        await asyncio.sleep((distribution_datetime - now).total_seconds())
-
+async def schedule_distribution(bot: Bot):
     async with SessionLocal() as session:
-        global distribution_flag
-        distribution_flag = False
-
         users = await get_all_santa_users(session)  # только апрувнутые пользователи
-
         if len(users) < 2:
             print("Недостаточно участников для распределения")
             return

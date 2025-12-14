@@ -10,7 +10,7 @@ def delete_data_kb() -> InlineKeyboardMarkup:
 def gender_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="Мужчина", callback_data="gender_man")
-    builder.button(text="Женщина", url="gender_woman")
+    builder.button(text="Женщина", callback_data="gender_woman")
     return builder.as_markup()
 
 def moderation_kb(telegram_id: int) -> InlineKeyboardMarkup:
