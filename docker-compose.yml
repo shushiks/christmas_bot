@@ -1,0 +1,10 @@
+version: "3.9"
+
+services:
+  bot:
+    build: .
+    container_name: secret_santa_bot
+    restart: always
+    stop_signal: SIGINT
+    env_file:
+      - .env
