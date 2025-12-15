@@ -134,6 +134,7 @@ async def moderate_user(call: CallbackQuery):
 
             await call.bot.send_message(telegram_id,"Ваши данные не прошли проверку ❌")
             await call.bot.send_message(telegram_id,"Данные не прошли проверку. Введите /start заново.")
+        await session.commit()
 
     # 👉 Обновляем сообщение модератора:
     await call.message.edit_text(call.message.text + status_text, reply_markup=None, parse_mode="Markdown")
@@ -148,6 +149,7 @@ async def delete_me(call: CallbackQuery):
     if distribution_flag:
         async with SessionLocal() as session:
             await delete_santa_user(session, telegram_id)
+            await session.commit()
         await call.answer("Удалено")
         await call.message.answer("Данные удалены. Введите /start заново.")
     else:
