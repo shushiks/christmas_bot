@@ -21,6 +21,7 @@ class Form(StatesGroup):
 # --- /start ---
 @router.message(Command("start"))
 async def start_cmd(message: Message, state: FSMContext):
+    await state.clear()
     global distribution_flag
 
     if not distribution_flag:
@@ -56,7 +57,7 @@ async def get_gender(message: Message, state: FSMContext):
     await message.answer("Укажи свой пол:", reply_markup=gender_kb())
 
 
-@router.callback_query(lambda c: c.data.startswith("gender_"))
+@router.callback_query(Form.hobby, lambda c: c.data.startswith("gender_"))
 async def gender_db(call: CallbackQuery, state: FSMContext):
     status_gender = call.data.split("_")[1]
     if status_gender=="man":
@@ -158,7 +159,8 @@ async def delete_me(call: CallbackQuery):
 
 # --- /help ---
 @router.message(Command("help"))
-async def help_cmd(message: Message):
+async def help_cmd(message: Message, state: FSMContext):
+    await state.clear()
     await message.answer("Привет! Если есть вопросы — пиши @shushiks или @OlegHolms")
 
 
