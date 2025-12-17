@@ -102,6 +102,7 @@ async def gender_db(call: CallbackQuery, state: FSMContext):
 # --- Обработка кнопок модерации ---
 @router.callback_query(lambda c: c.data.startswith(("approve_", "reject_")))
 async def moderate_user(call: CallbackQuery):
+    await call.answer()
     telegram_id = int(call.data.split("_")[1])
     action = call.data.split("_")[0]
 
@@ -138,9 +139,13 @@ async def moderate_user(call: CallbackQuery):
         await session.commit()
 
     # 👉 Обновляем сообщение модератора:
-    await call.message.edit_text(call.message.text + status_text, reply_markup=None, parse_mode="Markdown")
-    await call.answer()
-
+    try:
+        await call.message.edit_text(
+            call.message.text + status_text,
+            reply_markup=None
+        )
+    except TelegramBadRequest:
+        pass
 
 # --- DELETE ---
 @router.callback_query(lambda c: c.data == "delete_me")
