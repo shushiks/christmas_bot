@@ -100,12 +100,17 @@ async def gender_db(call: CallbackQuery, state: FSMContext):
 
 
 # --- Обработка кнопок модерации ---
+from aiogram.exceptions import TelegramBadRequest
+
 @router.callback_query(lambda c: c.data.startswith(("approve_", "reject_")))
 async def moderate_user(call: CallbackQuery):
+    # 1️⃣ СРАЗУ отвечаем Telegram
     await call.answer()
+
     telegram_id = int(call.data.split("_")[1])
     action = call.data.split("_")[0]
 
+    # 2️⃣ Работа с БД
     async with SessionLocal() as session:
         temp_data = await get_santa_user_by_telegram(session, telegram_id)
 
@@ -118,11 +123,11 @@ async def moderate_user(call: CallbackQuery):
                     fio=pasha_user.fio,
                     role=pasha_user.role,
                     team_id=pasha_user.team_id,
-                    gender=getattr(temp_data, "gender", "не указан"),
-                    hobbies=getattr(temp_data, "hobbies", "не указаны")
+                    gender=temp_data.gender,
+                    hobbies=temp_data.hobbies
                 )
 
-            status_text = "\n\n✅ *Одобрено*"
+            status = "✅ Одобрено"
 
             await call.bot.send_message(
                 telegram_id,
@@ -132,20 +137,30 @@ async def moderate_user(call: CallbackQuery):
 
         else:
             await delete_santa_user(session, telegram_id)
-            status_text = "\n\n❌ *Отклонено*"
 
-            await call.bot.send_message(telegram_id,"Ваши данные не прошли проверку ❌")
-            await call.bot.send_message(telegram_id,"Данные не прошли проверку. Введите /start заново.")
+            status = "❌ Отклонено"
+
+            await call.bot.send_message(
+                telegram_id,
+                "Ваша заявка отклонена ❌\nВведите /start заново."
+            )
+
         await session.commit()
 
-    # 👉 Обновляем сообщение модератора:
+    # 3️⃣ UX ДЛЯ МОДЕРАТОРА (самое важное)
+    # Пытаемся обновить текст + убрать кнопки
     try:
         await call.message.edit_text(
-            call.message.text + status_text,
+            f"{call.message.text}\n\n{status}",
             reply_markup=None
         )
-    except TelegramBadRequest:
-        pass
+    except TelegramBadRequest as e:
+        # Если текст нельзя изменить — ХОТЯ БЫ убираем кнопки
+        try:
+            await call.message.edit_reply_markup(None)
+        except TelegramBadRequest:
+            pass
+
 
 # --- DELETE ---
 @router.callback_query(lambda c: c.data == "delete_me")
