@@ -1,0 +1,18 @@
+image: python:3.11-slim
+
+stages:
+  - test
+
+test:
+  stage: test
+  services:
+    - name: postgres:16
+      alias: postgres
+  variables:
+    POSTGRES_USER: santa_test
+    POSTGRES_PASSWORD: santa_test
+    POSTGRES_DB: santa_test
+    TEST_DB_URL: postgresql+asyncpg://santa_test:santa_test@postgres:5432/santa_test
+  script:
+    - python -m pip install -r requirements.txt
+    - python -m unittest discover -s tests -v

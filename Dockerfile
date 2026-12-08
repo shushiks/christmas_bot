@@ -1,20 +1,10 @@
-FROM python:3.11
+FROM python:3.11-slim
 
-ENV PYTHONPATH "${PYTHONPATH}:/app"
-ENV PATH "/app/scripts:${PATH}"
-ENV TZ=Europe/Moscow
-
-RUN apt-get update && apt-get install -yy tzdata
-RUN cp /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
-
-
-EXPOSE 80
 WORKDIR /app
+ENV PYTHONUNBUFFERED=1
 
-COPY ./requirements.txt /app/requirements.txt
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-RUN pip3 install -r requirements.txt
-
-COPY . /app
-
-CMD [ "python3", "-m", "bot.main" ]
+COPY bot ./bot
+CMD ["python", "-m", "bot.main"]
